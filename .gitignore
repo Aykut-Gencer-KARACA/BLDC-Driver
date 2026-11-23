@@ -1,0 +1,31 @@
+# KiCad local and temporary files
+*.kicad_prl
+*.lck
+*.bak
+*-backups/
+fp-info-cache
+_autosave-*
+
+# OS junk
+Thumbs.db
+.DS_Store
+
+# Local working notes (not published)
+Mds/
+
+
+# KiCad local history
+.history/
+
+# Firmware build outputs (only esc and esc-sim are published)
+Firmware/build/*
+!Firmware/build/esc/
+!Firmware/build/esc-sim/
+Firmware/build/disc-sim-Don't Push/
+
+# Firmware local-only folders
+Firmware/_vendor/
+Firmware/**/__pycache__/
+Firmware/Tests/
+Firmware/Tests-Don't Push/
+Firmware/Tools/ClaudeNeeds/

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>BLDC ESC - Bağlan</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #eef0f2; color: #1f2328; font: 15px/1.5 "Segoe UI", Tahoma, sans-serif; }
+  .box { background: #fff; border: 1px solid #c9ced4; border-radius: 6px; padding: 28px 34px; width: 440px; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  p { margin: 6px 0; color: #444; }
+  button { margin-top: 16px; width: 100%; padding: 11px; font: 600 15px "Segoe UI", Tahoma, sans-serif; color: #fff; background: #1d5fa7; border: 0; border-radius: 4px; cursor: pointer; }
+  button:disabled { background: #8aa6c4; cursor: default; }
+  #msg { margin-top: 14px; min-height: 22px; color: #444; }
+  #msg.err { color: #b3261e; }
+  ol { padding-left: 20px; color: #444; margin: 10px 0 0; }
+  #fl { display: none; margin-top: 18px; padding-top: 12px; border-top: 1px solid #e3e6e9; }
+  #fl button { background: #f6f7f8; color: #1f2328; border: 1px solid #b9c0c8; }
+  .fbar { height: 10px; background: #e6e8eb; border-radius: 5px; overflow: hidden; margin-top: 12px; display: none; }
+  .fbar i { display: block; height: 100%; width: 0; background: #1d5fa7; }
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>BLDC ESC</h1>
+  <p>Arayüz kartın içinde. Bu sayfa ST-Link üzerinden kartı bulur ve arayüzü karttan okuyup açar.</p>
+  <ol>
+    <li>ST-Link'i bilgisayara, SWD kablosunu karta takın; kart beslenmiş olsun.</li>
+    <li>Aşağıdaki düğmeye basın ve listeden ST-Link'i seçin.</li>
+  </ol>
+  <button id="go">Karta Bağlan</button>
+  <div id="msg"></div>
+  <div id="fl">
+    <p>Kartta bu arayüzü taşıyan yazılım yok. Yazılım dosyasını (.elf, .hex ya da .bin) seçip karta yükleyebilirsiniz.</p>
+    <button id="flBtn">Yazılım Yükle</button><input type="file" id="flFile" accept=".elf,.hex,.bin" hidden>
+    <div class="fbar" id="flBarBox"><i id="flBar"></i></div>
+  </div>
+</div>
+<script src="stlink.js"></script>
+<script>
+(() => {
+  const go = document.getElementById('go'), msg = document.getElementById('msg');
+  const say = (t, err) => { msg.textContent = t; msg.className = err ? 'err' : ''; };
+  let busy = false, held = null;
+  const onConnect = () => attempt(false);
+  const $ = id => document.getElementById(id);
+
+  async function start(st) {
+    say('Kart okunuyor...');
+    const dir = await st.linkDir();
+    say('Arayüz yükleniyor (' + (dir.uiSize / 1024).toFixed(1) + ' kB)...');
+    const html = await st.uiHtml(dir);
+    window.ESC_LINK = { st, dir };
+    navigator.usb.removeEventListener('connect', onConnect);
+    document.open(); document.write(html); document.close();
+  }
+
+  async function attempt(fromClick) {
+    if (busy) return; busy = true; go.disabled = true;
+    try {
+      const st = fromClick ? await StLink.request() : await StLink.known();
+      if (st) { held = st; await start(st); } else say('');
+    } catch (e) {
+      $('fl').style.display = held ? 'block' : 'none';
+      if (e.name !== 'NotFoundError') say(e.message || String(e), true);
+    }
+    busy = false; go.disabled = false;
+  }
+
+  if (!StLink.supported()) {
+    go.disabled = true;
+    say('Bu tarayıcı USB erişimini desteklemiyor. Chrome ya da Edge ile açın.', true);
+    return;
+  }
+  go.onclick = () => attempt(true);
+  $('flBtn').onclick = () => { $('flFile').value = ''; $('flFile').click(); };
+  $('flFile').onchange = async () => {
+    const f = $('flFile').files[0]; if (!f || !held || busy) return;
+    let img;
+    try { img = parseFirmware(new Uint8Array(await f.arrayBuffer()), f.name); } catch (e) { say(e.message, true); return; }
+    if (!confirm(f.name + ' karta yüklenecek. Karttaki yazılım silinir ve kart yeniden başlar. Yükleme bitene kadar ST-Link kablosunu çıkarmayın. Devam edilsin mi?')) return;
+    busy = true; go.disabled = $('flBtn').disabled = true; $('flBarBox').style.display = 'block';
+    try {
+      await held.flash(img, (p, m) => { $('flBar').style.width = p + '%'; say(m); });
+      await new Promise(r => setTimeout(r, 400));
+      $('fl').style.display = 'none';
+      await start(held);
+    } catch (e) { say('Yükleme başarısız: ' + (e.message || e), true); }
+    busy = false; go.disabled = $('flBtn').disabled = false; $('flBarBox').style.display = 'none';
+  };
+  navigator.usb.addEventListener('connect', onConnect);
+  attempt(false);
+})();
+</script>
+</body>
+</html>
