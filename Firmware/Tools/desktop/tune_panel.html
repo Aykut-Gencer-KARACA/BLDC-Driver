@@ -1,0 +1,153 @@
+<!-- Automatic motor setting: the desktop app adds this to the page it serves. The work itself is in BldcEscApp.cs (Tuner). -->
+<style>
+  #tnModal label { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0; cursor: pointer; }
+  #tnModal label input { margin-top: 5px; }
+  #tnLog { margin: 12px 0 0; padding-left: 20px; font-size: 14px; max-height: 240px; overflow: auto; }
+  #tnTitle.ok { color: var(--green); } #tnTitle.bad { color: var(--red); } #tnTitle.warn { color: var(--amber); }
+  #tnTab, #tnMap { width: 100%; border-collapse: collapse; margin-top: 12px; font-variant-numeric: tabular-nums; }
+  #tnTab th, #tnTab td, #tnMap th, #tnMap td { padding: 6px 8px; border-bottom: 1px solid #eceef1; text-align: right; }
+  #tnTab th:first-child, #tnTab td:first-child, #tnMap th:first-child, #tnMap td:first-child { text-align: left; }
+  #tnMap .best { font-weight: 700; color: var(--green); }
+  #tnModal .f { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+  #tnModal .f input[type=number] { width: 80px; } #tnModal .f input[type=text] { flex: 1; min-width: 160px; }
+  #tnTab .ch { font-weight: 700; }
+  #tnStop { background: #d92d2d; color: #fff; border-color: #d92d2d; font-weight: 700; padding: 14px; }
+  #tnModal .btn#tnStop:hover:not(:disabled) { background: #bf2222; }
+</style>
+<div class="card" id="mdCard" role="status" style="display:none;margin:16px 24px 0;border-left:4px solid var(--amber)"><b>Motor durdu</b><p id="mdMsg" style="margin:6px 0 10px"></p><div class="btns"><button class="btn primary" id="mdTune">Motoru otomatik ayarla</button><button class="btn" id="mdOk">Tamam</button></div></div>
+<div class="modal" id="tnModal"><div class="doc" style="max-width:600px" role="dialog" aria-labelledby="tnTitle">
+  <h2 id="tnTitle">Motoru otomatik ayarla</h2>
+  <div id="tnAsk">
+    <p>Uygulama motoru düşük güçten başlayarak kendisi kaldırıp durdurur, akımı ve hataları ölçer, çalışan ayarı karta kaydeder. Önce pervanesiz, sonra pervaneyle yapın: ikisi birlikte motorun verimini verir. Yaklaşık 6 dakika sürer, <b>motor onlarca kez kendiliğinden döner ve %85 güce kadar çıkar</b>. Bulamazsa eski ayarlarınıza döner.</p>
+    <div class="f"><label for="tnName" style="margin:0">Motorun adı</label><input type="text" id="tnName" maxlength="40" placeholder="Örneğin A2212 1000KV"></div>
+    <label><input type="radio" name="tnLoad" id="tnOff" checked><span>Pervanesiz ölçüm</span></label>
+    <label><input type="radio" name="tnLoad" id="tnOn"><span>Pervaneli ölçüm</span></label>
+    <div class="f" id="tnDim" style="display:none">Pervane çapı <input type="number" id="tnD" min="2" max="30" step="0.1" value="9" aria-label="Pervane çapı, inç"> hatve <input type="number" id="tnP" min="1" max="30" step="0.1" value="6" aria-label="Pervane hatvesi, inç"> inç <span>Güç kaynağı <input type="number" id="tnA" min="1" max="200" step="0.5" aria-label="Güç kaynağının verebildiği akım, amper"> A</span></div>
+    <label><input type="checkbox" id="tnBoth" checked><span>İki yönde de dene</span></label>
+    <hr>
+    <label><input type="checkbox" id="tnProp"><span id="tnPropT"></span></label>
+    <label><input type="checkbox" id="tnFix"><span>Motor sabit, çevresi boş, kablolar mile değmiyor.</span></label>
+    <label><input type="checkbox" id="tnHere"><span>Motorun başındayım, besleme anahtarı elimin altında.</span></label>
+    <p class="muted">Kutup çifti ve KV'yi biliyorsanız önce "Motor ayarları"na yazıp kaydedin. Bilmiyorsanız sorun değil; yalnız gösterilen devir yanlış olabilir. Ayar boyunca bu sayfa açık ve önde kalmalı.</p>
+    <p id="tnErr" class="err"></p>
+    <div class="btns"><button class="btn primary" id="tnGo" disabled>Başlat</button><button class="btn" id="tnCancel">Vazgeç</button></div>
+  </div>
+  <div id="tnRun" style="display:none">
+    <div class="fbar"><i id="tnBar"></i></div>
+    <p id="tnStep" aria-live="polite"></p>
+    <div class="btns"><button class="btn" id="tnStop">DURDUR</button></div>
+  </div>
+  <table id="tnTab" style="display:none"></table>
+  <div id="tnCard" style="display:none"><p id="tnSum"></p><table id="tnMap"></table>
+    <div class="f" id="tnTry" style="display:none">Başka pervane: çap <input type="number" id="tnTD" min="2" max="30" step="0.1" aria-label="Denenecek çap, inç"> hatve <input type="number" id="tnTP" min="1" max="30" step="0.1" aria-label="Denenecek hatve, inç"> <b id="tnTR"></b></div></div>
+  <ul id="tnLog"></ul>
+  <div class="btns" id="tnEnd" style="display:none"><button class="btn primary" id="tnClose">Kapat</button></div>
+</div></div>
+<script>
+(() => {
+  const btn = document.createElement('button'); btn.id = 'tnOpen'; btn.className = 'btn primary'; btn.textContent = 'Motoru otomatik ayarla';
+  const pick = document.createElement('select'); pick.id = 'tnPick'; pick.setAttribute('aria-label', 'Kayıtlı motorlar');
+  const box = document.createElement('div'); box.className = 'btns'; box.style.margin = '0 0 12px'; box.append(btn, pick);
+  $('motorCard').querySelector('h2').after(box);
+  const show = (id, on) => { $(id).style.display = on ? '' : 'none'; };
+  const post = b => fetch('/api/tune', { method: 'POST', headers: { 'X-ESC': '1' }, body: JSON.stringify(b) }).then(r => r.json());
+  const checks = ['tnProp', 'tnFix', 'tnHere'];
+  for (const c of checks) $(c).onchange = () => { $('tnGo').disabled = !checks.every(k => $(k).checked); };
+  function mode() {
+    const on = $('tnOn').checked;
+    show('tnDim', on); $('tnProp').checked = false; $('tnGo').disabled = true; $('tnBoth').checked = !on;
+    $('tnPropT').textContent = on ? 'Pervane sıkıca takılı, kimse pervane hizasında durmuyor, gözlük takılı.' : 'Pervane sökülü.';
+  }
+  $('tnOff').onchange = $('tnOn').onchange = mode;
+
+  // Motor card: the measured points, and with both sweeps the efficiency and other propellers (model: Tuner.Model in BldcEscApp.cs)
+  let motors = {}, shown = null;
+  async function loadMotors() {
+    try { const d = await (await fetch('/api/motors')).json(); motors = d.motors || {}; if (d.error) console.warn(d.error); } catch (e) { return; }
+    pick.replaceChildren(new Option('Kayıtlı motorlar', ''), ...Object.keys(motors).map(n => new Option(n, n)));
+    pick.style.display = Object.keys(motors).length ? '' : 'none';
+  }
+  pick.onchange = () => {
+    const n = pick.value, m = motors[n]; pick.value = ''; if (!m) return;
+    for (const [i, [id, , k]] of MOTOR.entries()) if (m.cfg[i] !== undefined) $(id).value = m.cfg[i] / k;   // the user still has to press "Karta kaydet"
+    $('tnName').value = n; $('tnTitle').textContent = n; $('tnTitle').className = '';
+    for (const id of ['tnAsk', 'tnRun', 'tnTab']) show(id, false);
+    $('tnLog').innerHTML = '<li>Bu motorun ayarları "Motor ayarları" kutularına yazıldı. Karta geçmesi için "Karta kaydet"e basın.</li>';
+    show('tnEnd', true); card(m); $('tnModal').classList.add('show');
+  };
+  const amp = p => p.Ma / 1000, watt = p => p.Duty * p.Mv / 1e6 * amp(p);
+  function card(m) {
+    const k = m.model, eff = m.on && k && k.r ? p => p.Duty < 200 ? null : Math.max(0, (amp(p) - k.i0) * k.b * p.Rpm / watt(p) * 100) : null;
+    const map = [...((m.on && eff ? m.on : m.off || m.on).map)].sort((a, b) => a.Rev - b.Rev || a.Duty - b.Duty);
+    show('tnCard', map.length); if (!map.length) return;
+    const best = eff ? map.reduce((a, b) => (eff(b) || 0) > (eff(a) || 0) ? b : a) : null;
+    $('tnSum').textContent = (k ? 'Ölçülen KV ' + k.kv + ' rpm/V. ' : '') + (eff ? `Direnç ${tr(k.r * 1000, 0)} mΩ.${k.rs > 0 ? ` Besleme kablosu ve bağlantıları ${tr(k.rs * 1000, 0)} mΩ.` : ''} En verimli nokta ${tr(best.Rpm, 0)} rpm, yaklaşık %${tr(eff(best), 0)}.` : m.off && !m.on ? 'Verim için bir de pervaneli ölçüm yapın.' : m.on && !m.off ? 'Verim için bir de pervanesiz ölçüm yapın.' : 'Pervane yükü verim hesabına yetmedi.');
+    $('tnMap').innerHTML = '<tr><th>Yön</th><th>Güç</th><th>Devir</th><th>Akım</th><th>Watt</th>' + (eff ? '<th>Verim</th>' : '') + '</tr>' + map.map(p => `<tr${p === best ? ' class="best"' : ''}><td>${p.Rev ? 'Ters' : 'İleri'}</td><td>%${tr(p.Duty / 10, 0)}</td><td>${tr(p.Rpm, 0)} rpm</td><td>${tr(amp(p), 1)} A</td><td>${tr(watt(p), 0)} W</td>${eff ? `<td>${eff(p) === null ? '' : '%' + tr(eff(p), 0)}</td>` : ''}</tr>`).join('');
+    shown = eff ? { k, prop: m.prop, v: Math.max(...map.map(p => p.Mv)) / 1000 } : null;
+    show('tnTry', shown); if (shown) { [$('tnTD').value, $('tnTP').value] = m.prop; other(); }
+  }
+  function other() {   // propeller current grows with diameter^4 * pitch * rpm^2
+    const D = +$('tnTD').value, P = +$('tnTP').value, { k, prop, v } = shown;
+    if (!(D > 0 && P > 0)) { $('tnTR').textContent = ''; return; }
+    const q = k.load * (D / prop[0]) ** 4 * P / prop[1];
+    const at = duty => { const A = k.r * q, C = k.a - duty * v, n = (-k.b + Math.sqrt(k.b * k.b - 4 * A * C)) / (2 * A); return [n, k.i0 + q * n * n]; };
+    let duty = .85; while (duty > .2 && at(duty)[1] > 10) duty -= .01;
+    const [n, i] = at(duty);
+    $('tnTR').textContent = i > 10 ? 'bu motor için çok ağır.' : `${duty < .845 ? '10 A sınırı yüzünden en çok %' + tr(duty * 100, 0) + ' güç' : '%85 güçte'}, yaklaşık ${tr(n, 0)} rpm, ${tr(i, 1)} A.`;
+  }
+  $('tnTD').oninput = $('tnTP').oninput = other;
+
+  let seen = false;   // this page has shown the running session
+  btn.onclick = () => {
+    for (const c of checks) $(c).checked = false;
+    $('tnGo').disabled = true; $('tnErr').textContent = ''; $('tnLog').innerHTML = '';
+    $('tnTitle').textContent = 'Motoru otomatik ayarla'; $('tnTitle').className = '';
+    $('tnName').value = $('tnName').value || localStorage.getItem('escMotorName') || ''; $('tnA').value = $('tnA').value || localStorage.getItem('escSupplyA') || ''; mode();
+    show('tnAsk', true); show('tnRun', false); show('tnEnd', false); show('tnTab', false); show('tnCard', false);
+    $('tnModal').classList.add('show');
+  };
+  $('tnCancel').onclick = () => $('tnModal').classList.remove('show');
+  $('tnClose').onclick = () => { $('tnModal').classList.remove('show'); motorInit = false; };   // reload the fields from the board
+  $('tnStop').onclick = () => { $('tnStop').disabled = true; $('tnStop').textContent = 'Durduruluyor'; post({ stop: true }).catch(() => { $('tnStop').disabled = false; $('tnStop').textContent = 'DURDUR'; }); };
+  $('tnGo').onclick = async () => {
+    $('tnGo').disabled = true;
+    try { const d = await post({ [$('tnOn').checked ? 'prop_on' : 'prop_off']: $('tnProp').checked, fixed: $('tnFix').checked, both: $('tnBoth').checked, name: $('tnName').value, d: +$('tnD').value, p: +$('tnP').value, supply: +$('tnA').value }); $('tnErr').textContent = d.error; if (!d.error) { localStorage.setItem('escMotorName', $('tnName').value.trim()); localStorage.setItem('escSupplyA', $('tnA').value); paint(d); } else $('tnGo').disabled = false; }
+    catch (e) { $('tnErr').textContent = 'Uygulamaya ulaşılamadı'; $('tnGo').disabled = false; }
+  };
+  const ROWS = [['Hizalama duty', 3, v => tr(v / 10, 1) + ' %'], ['Kalkış duty', 4, v => tr(v / 10, 1) + ' %'], ['En düşük duty', 2, v => tr(v / 10, 1) + ' %'],
+    ['İlk adım', 5, v => tr(v / 1000, 1) + ' ms'], ['Adım kısalması', 6, v => v + ' ‰'], ['KV', 1, v => v + ' rpm/V'], ['Avans, yavaşta', 7, v => v + '°'], ['Avans, hızlıda', 8, v => v + '°']];
+  function paint(d) {
+    const run = d.state === 'run';
+    if (run && !seen) { seen = true; $('tnStop').disabled = false; $('tnStop').textContent = 'DURDUR'; $('tnModal').classList.add('show'); }
+    if (!seen) return;
+    show('tnAsk', false); show('tnRun', run); show('tnEnd', !run);
+    $('tnTitle').textContent = run ? 'Motor ayarlanıyor' : d.title;
+    $('tnTitle').className = run ? '' : { ok: 'ok', warn: 'warn' }[d.state] || 'bad';
+    $('tnBar').style.width = d.pct + '%'; $('tnStep').textContent = d.step + ' · ' + d.starts + '. kalkış';
+    const L = $('tnLog');
+    if (L.children.length !== d.log.length) { L.innerHTML = ''; for (const m of d.log) { const li = document.createElement('li'); li.textContent = m; L.append(li); } L.scrollTop = L.scrollHeight; }
+    show('tnTab', !run && d.old);
+    if (!run && d.old) {
+      $('tnTab').innerHTML = '<tr><th></th><th>Önce</th><th>Şimdi kartta</th></tr>' + ROWS.filter(([, i]) => d.old[i] !== undefined && d.now[i] !== undefined).map(([n, i, f]) => `<tr${d.old[i] !== d.now[i] ? ' class="ch"' : ''}><td>${n}</td><td>${f(d.old[i])}</td><td>${f(d.now[i])}</td></tr>`).join('');
+    }
+    if (run) show('tnCard', false);
+    if (!run && d.state !== 'fail') loadMotors().then(() => { const m = motors[$('tnName').value.trim()]; if (m) card(m); });
+    if (!run) { if (d.leak) { localStorage.setItem(IND_KEY, d.leak); indLeak = d.leak; setPview(bemfView); } seen = false; }
+  }
+  document.querySelector('main').before($('mdCard'));
+  let mdSeen = 0;
+  $('mdOk').onclick = () => { mdSeen = last.medic.gen; show('mdCard', false); };
+  $('mdTune').onclick = () => { $('mdOk').click(); btn.click(); };
+  function medic(m) {
+    if (m.gen < mdSeen) mdSeen = 0;   // the app was restarted
+    const on = !!m.msg && m.gen !== mdSeen;
+    show('mdCard', on); if (on) { $('mdMsg').textContent = m.msg; show('mdTune', m.action === 'tune'); $('mdTune').disabled = btn.disabled; }
+  }
+  loadMotors();
+  setInterval(async () => {
+    btn.disabled = $('motorSave').disabled;
+    if (last && last.medic) medic(last.medic);
+    try { const d = await (await fetch('/api/tune')).json(); if (d.state === 'run' || seen) paint(d); } catch (e) { }
+  }, 400);
+})();
+</script>

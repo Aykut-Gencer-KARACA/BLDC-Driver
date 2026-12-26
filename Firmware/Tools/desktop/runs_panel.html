@@ -1,0 +1,301 @@
+<!-- Runs tab: the desktop app adds this to the page it serves. A run is kept in memory and saved where the user chooses. -->
+<style>
+  #runsView { display: none; }
+  #runsView .rv-wrap > * { min-width: 0; }
+  @media (max-width: 1100px) { #runsView .rv-wrap, #runsView .rv-charts { grid-template-columns: minmax(0, 1fr) !important; } }
+  #runsView .rv-wrap { display: grid; grid-template-columns: 230px 1fr; gap: 12px; align-items: start; }
+  #runsView .rv-list { max-height: calc(100vh - 170px); overflow: auto; padding: 6px; }
+  #runsView .rv-list button { display: block; width: 100%; text-align: left; font: inherit; font-size: 13px; padding: 6px 8px; border: 0; border-radius: 4px; background: none; cursor: pointer; color: var(--text); }
+  #runsView .rv-list button:hover { background: #f1f3f5; }
+  #runsView .rv-list button.on { background: var(--blue); color: #fff; }
+  #runsView .rv-list button small { display: block; font-size: 11px; opacity: .75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #rvArm { font-size: 13.5px; font-weight: 600; padding: 8px 14px; border: 1px solid #4a525e; border-radius: 8px; background: none; color: #fff; cursor: pointer; white-space: nowrap; }
+  #rvArm::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #9aa3ad; margin-right: 7px; }
+  #rvArm.armed { border-color: #f0b429; color: #ffd27a; } #rvArm.armed::before { background: #e0a526; }
+  #rvArm.rec { border-color: #ff6b6b; color: #ff9d9d; } #rvArm.rec::before { background: #ff6b6b; animation: rvBlink 1s infinite; }
+  @keyframes rvBlink { 50% { opacity: .2; } }
+  #runsView .rv-list .rv-day { font-size: 12px; color: var(--mute); margin: 8px 8px 2px; }
+  #runsView .rv-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+  #runsView .rv-bar h2 { margin: 0; }
+  #runsView .rv-rec { font-size: 12.5px; color: var(--mute); }
+  #runsView .rv-rec.on { color: var(--red); font-weight: 600; }
+  #runsView .rv-sum { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 10px; }
+  #runsView .rv-sum div { background: #f5f6f8; border-radius: 8px; padding: 8px 12px; }
+  #runsView .rv-sum span { display: block; font-size: 12px; color: var(--mute); }
+  #runsView .rv-sum b { font-size: 17px; }
+  #runsView .rv-sum b.bad { color: var(--red); }
+  #runsView .rv-charts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  #runsView .rv-chart { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px 6px; }
+  #runsView .rv-chart.big { grid-column: 1 / -1; }
+  #runsView .rv-chart.big canvas { height: 440px; }
+  #runsView .rv-chart h3 b { margin-left: auto; font-weight: 400; cursor: pointer; padding: 0 4px; border-radius: 3px; }
+  #runsView .rv-chart h3 b:hover { background: #e6e9ec; }
+  #runsView .rv-zoom { font-size: 12.5px; color: var(--mute); margin: -2px 0 8px; display: flex; gap: 10px; align-items: center; }
+  #runsView .rv-zoom button { font: inherit; padding: 2px 10px; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
+  #runsView .rv-chart h3 { font-size: 12.5px; font-weight: 600; color: var(--mute); margin: 0 0 2px; display: flex; gap: 10px; }
+  #runsView .rv-chart h3 i { font-style: normal; font-weight: 400; }
+  #runsView .rv-chart h3 i::before { content: ''; display: inline-block; width: 10px; height: 3px; margin-right: 4px; vertical-align: 3px; background: currentColor; }
+  #runsView canvas { width: 100%; height: 280px; display: block; background: #fff; border: 0; cursor: crosshair; }
+  #runsView .rv-bar .btn { flex: none; width: auto; }
+  #runsView .rv-empty { color: var(--mute); padding: 40px 10px; text-align: center; }
+  #runsView .rv-read { font-size: 12.5px; color: var(--mute); min-height: 1.4em; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+</style>
+<section id="runsView"><main>
+  <div class="rv-wrap">
+    <div class="card rv-list"><label class="btn" style="display:block;text-align:center;margin-bottom:6px;cursor:pointer">Kayıtlı CSV aç<input type="file" id="rvFile" accept=".csv" hidden></label><div id="rvList"><div class="rv-empty">Bu oturumda kayıt yok</div></div></div>
+    <div class="card">
+      <div class="rv-bar">
+        <h2 id="rvTitle">Koşu kayıtları</h2>
+        <span id="rvRec" class="rv-rec"></span>
+        <a class="btn" id="rvCsv" download style="text-decoration:none;display:none;margin-left:auto">CSV indir</a>
+      </div>
+      <div id="rvBody"><div class="rv-empty">Üstteki <b>Kayıt</b> tuşuna bas, motoru çalıştır. Motor durunca uygulama kaydın nereye yazılacağını sorar ve koşu burada açılır.<br>Daha önce kaydettiğin bir koşuyu görmek için soldan <b>Kayıtlı CSV aç</b>.</div></div>
+    </div>
+  </div>
+</main></section>
+<script>
+(() => {
+  const main = document.querySelector('main');
+  main.parentNode.insertBefore($('runsView'), main.nextSibling);
+  const tab = document.createElement('button'); tab.id = 'tabRuns'; tab.textContent = 'Kayıtlar';
+  $('tabScope').after(tab);
+  const show = on => {
+    $('runsView').style.display = on ? 'block' : 'none';
+    main.style.display = on ? 'none' : '';
+    if (on) { $('scopeView').style.display = 'none'; $('tabDash').className = ''; $('tabScope').className = ''; }
+    tab.className = on ? 'on' : '';
+    if (on) { list(); if (cur) draw(); }
+  };
+  tab.onclick = () => show(true);
+  $('tabDash').addEventListener('click', () => show(false));
+  $('tabScope').addEventListener('click', () => show(false));
+
+  const post = b => fetch('/api/runs', { method: 'POST', headers: { 'X-ESC': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json());
+  const arm = document.createElement('button'); arm.id = 'rvArm'; arm.textContent = 'Kayıt';
+  arm.title = 'Basınca bir sonraki koşu kaydedilir; motor durunca nereye kaydedileceği sorulur.';
+  $('estop').before(arm);
+  arm.onclick = () => post({ arm: !(st.armed || st.recording) }).then(head);
+  $('rvFile').onchange = async () => { const f = $('rvFile').files[0]; if (!f) return; load(f.name, await f.text(), null); $('rvFile').value = ''; };
+
+  let names = [], sel = null, cur = null, hoverT = null, st = {};
+  const when = n => { const m = n.match(/kosu-(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)(?:-(\d+))?/); return m ? { day: `${m[3]}.${m[2]}.${m[1]}`, time: `${m[4]}:${m[5]}:${m[6]}` + (m[7] ? ` (${m[7]})` : '') } : { day: '', time: n }; };
+  function head(d) {
+    st = d;
+    arm.className = d.recording ? 'rec' : d.armed ? 'armed' : '';
+    arm.textContent = d.recording ? 'Kaydediliyor' : d.armed ? 'Kayıt hazır' : 'Kayıt';
+    $('rvRec').textContent = d.recording ? '● Kaydediliyor, motor durunca kayıt yeri sorulacak' : d.armed ? 'Kayıt hazır: motor kalkınca başlar' : '';
+    $('rvRec').className = 'rv-rec' + (d.recording ? ' on' : '');
+  }
+  async function list() {
+    let d; try { d = await (await fetch('/api/runs')).json(); } catch { return; }
+    head(d);
+    const n = d.runs.map(r => r.id), sv = d.runs.map(r => r.saved).join();
+    if (n.join() + sv === names.join() + list.sv) return;
+    list.sv = sv;
+    const fresh = n.length && n[0] !== names[0];
+    names = n;
+    const L = $('rvList'); L.innerHTML = '';
+    if (!n.length) { L.innerHTML = '<div class="rv-empty">Bu oturumda kayıt yok</div>'; return; }
+    let day = '';
+    for (const name of n) {
+      const w = when(name);
+      if (w.day !== day) { day = w.day; const h = document.createElement('div'); h.className = 'rv-day'; h.textContent = day; L.append(h); }
+      const saved = d.runs.find(r => r.id === name).saved;
+      const b = document.createElement('button'); b.innerHTML = w.time + '<small></small>'; b.lastChild.textContent = saved ? saved.split('\\').pop() : 'diske kaydedilmedi';
+      b.title = saved || 'Diske kaydedilmedi, CSV indir ile alabilirsin'; b.dataset.n = name; b.className = name === sel ? 'on' : '';
+      b.onclick = () => open(name); L.append(b);
+    }
+    if (fresh) open(n[0]);
+  }
+  if (!window.RV_EMBED) setInterval(list, 1000);
+
+  async function open(name) {
+    sel = name;
+    for (const b of $('rvList').querySelectorAll('button')) b.className = b.dataset.n === name ? 'on' : '';
+    load(name, await (await fetch('/api/runs?f=' + encodeURIComponent(name))).text(), '/api/runs?f=' + encodeURIComponent(name));
+  }
+  function load(name, txt, href) {
+    if (!href) { sel = null; for (const b of $('rvList').querySelectorAll('button')) b.className = ''; }
+    const lines = txt.trim().split(/\r?\n/), cols = lines[0].split(',');
+    if (cols[0] !== 't_ms' || !cols.includes('rpm') || lines.length < 2 || lines.some(l => l.split(',').length !== cols.length)) { $('rvBody').innerHTML = '<div class="rv-empty">Bu dosya bir koşu kaydı değil.</div>'; cur = null; return; }
+    const D = {}; cols.forEach(c => D[c] = []);
+    for (const l of lines.slice(1)) l.split(',').forEach((v, i) => D[cols[i]].push(+v));
+    cur = D; view = null; rng = null;
+    const w = when(name); $('rvTitle').textContent = `Koşu ${w.day} ${w.time}`;
+    $('rvCsv').style.display = href ? '' : 'none'; if (href) { $('rvCsv').href = href; $('rvCsv').download = name; }
+    draw();
+  }
+
+  const C = { blue: '#1d5fa7', orange: '#d9730d', green: '#1e7a3a', red: '#c62828', purple: '#6a3fb5', gray: '#8a939c' };
+  const ST = ['Gazın sıfırlanması bekleniyor', 'Hazır', 'Kalkış', 'Motorun durması bekleniyor', 'Çalışıyor', 'Durduruldu'];
+  // Safety/fault.h order; a saved report has no dashboard around it, so the names are repeated here
+  const FAULT = ['yok', 'aşırı akım (12 A)', 'sürekli aşırı akım (10 A)', 'düşük batarya gerilimi', 'yüksek batarya gerilimi', 'kalkış: motor zaten dönüyordu',
+    'kalkış: aşırı akım', 'kalkış: motor sinyali yok', 'motor takıldı', 'kristal arızası', 'bilinmeyen durdurma', 'aşırı sıcaklık', 'ölçüm durdu',
+    'saat kurulamadı', 'acil durdurma', 'sıcaklık sensörü okunamıyor', 'watchdog kurulamadı'];
+  function summary(D) {
+    const n = D.t_ms.length, t = D.t_ms, last = t[n - 1] / 1000;
+    const iStart = D.state.findIndex(s => s === 2), iRun = D.state.findIndex(s => s === 4);
+    const run = D.state.map(s => s === 4);
+    let kvS = 0, kvN = 0;
+    for (let i = 1; i < n; i++) {
+      if (run[i] && D.duty_permille[i] > 150 && D.vbus_mv[i] > 0) { kvS += D.rpm[i] / (D.duty_permille[i] / 1000 * D.vbus_mv[i] / 1000); kvN++; }
+    }
+    const vb = D.vbus_mv.filter(v => v > 0), tc = D.temp_c10.filter(v => v);
+    const mx = a => a.length ? Math.max(...a) : 0, mn = a => a.length ? Math.min(...a) : 0;
+    const flt = D.fault.find(f => f) || 0, starts = D.starts[n - 1] - D.starts[0];
+    return [
+      ['Süre', last.toFixed(1) + ' s'],
+      ['Yön', D.reversed.some(r => r) ? 'Geri' : 'İleri'],
+      ['Kalkış süresi', iStart >= 0 && iRun > iStart ? ((t[iRun] - t[iStart]) / 1000).toFixed(2) + ' s' : '—'],
+      ['Kalkış denemesi', String(Math.max(starts, iStart >= 0 ? 1 : 0))],
+      ['En yüksek devir', mx(D.rpm).toLocaleString('tr-TR') + ' rpm'],
+      ['En yüksek duty', (mx(D.duty_permille) / 10).toFixed(1) + ' %'],
+      ['En yüksek akım', (mx(D.current_ma) / 1000).toFixed(2) + ' A'],
+      ['En düşük bara', vb.length ? (mn(vb) / 1000).toFixed(2) + ' V' : '—'],
+      ['Sıcaklık', tc.length ? (mn(tc) / 10).toFixed(1) + ' → ' + (mx(tc) / 10).toFixed(1) + ' °C' : '—'],
+      ['Etkin Kv', kvN ? Math.round(kvS / kvN) + ' rpm/V' : '—'],
+      ['Yakalama / demag', (D.catches[n - 1] - D.catches[0]) + ' / ' + (D.demag_steps[n - 1] - D.demag_steps[0])],
+      ['Hata', flt ? FAULT[flt] || 'Kod ' + flt : 'Yok', !!flt],
+    ];
+  }
+
+  const CH = [
+    { id: 'rpm', title: 'Devir (rpm)', s: D => [['Devir', C.blue, D.rpm], D.src.some(v => v === 2) ? ['Hedef devir', C.orange, D.rpm_target.map((v, i) => D.src[i] === 2 ? v : NaN)] : null] },
+    { id: 'duty', title: 'Duty ve gaz komutu (%)', s: D => [['Duty', C.blue, D.duty_permille.map(v => v / 10)], ['Gaz komutu', C.orange, D.cmd_value.map((v, i) => D.src[i] === 1 ? v / 10 : D.src[i] === 0 ? D.pot_permille[i] / 10 : NaN)]] },
+    { id: 'cur', title: 'Faz akımı (A)', s: D => [['Faz akımı', C.red, D.current_ma.map(v => v / 1000)]] },
+    { id: 'vb', z: 1, title: 'Bara gerilimi (V)', s: D => [['Bara', C.green, D.vbus_mv.map(v => v > 0 ? v / 1000 : NaN)]] },
+    { id: 'tmp', z: 1, title: 'Sıcaklık (°C)', s: D => [['Sıcaklık', C.orange, D.temp_c10.map(v => v ? v / 10 : NaN)]] },
+    { id: 'adv', title: 'Zamanlama ilerletme (°)', s: D => [['İlerletme', C.gray, D.advance_deg]] },
+    { id: 'xy1', title: 'Devir – duty (motor doğrusallığı ve yük)', xy: D => ({ x: D.duty_permille.map(v => v / 10), y: D.rpm, xl: 'duty %', c: C.blue }) },
+    { id: 'xy2', title: 'Akım – devir (pervane yük eğrisi)', xy: D => ({ x: D.rpm, y: D.current_ma.map(v => v / 1000), xl: 'rpm', c: C.red }) },
+  ];
+
+  function draw() {
+    const D = cur; if (!D) return;
+    const body = $('rvBody');
+    if (!body.querySelector('.rv-charts')) {
+      body.innerHTML = '<div class="rv-sum" id="rvSum"></div><div class="rv-read" id="rvRead"></div>' +
+        '<div class="rv-zoom"><span id="rvZoomTxt"></span><button id="rvZoomAll" style="display:none">Tamamını göster</button></div><div class="rv-charts">' +
+        CH.map(c => `<div class="rv-chart" id="w_${c.id}"><h3><span id="h_${c.id}"></span><b title="Büyüt / küçült">⤢</b></h3><canvas id="c_${c.id}"></canvas></div>`).join('') + '</div>';
+      $('rvZoomAll').onclick = () => { view = null; drawAll(); };
+      for (const c of CH) {
+        const w = $('w_' + c.id);
+        w.querySelector('h3 b').onclick = () => { w.classList.toggle('big'); drawAll(); if (w.classList.contains('big')) w.scrollIntoView({ block: 'nearest' }); };
+        if (c.xy) continue;
+        const cv = $('c_' + c.id), tx = e => { const r = cv.getBoundingClientRect(); return tAt(e.clientX - r.left, r.width); };
+        cv.onmousemove = e => { hoverT = tx(e); if (rng) rng.b = hoverT; drawAll(); };
+        cv.onmouseleave = () => { hoverT = null; drawAll(); };
+        cv.onmousedown = e => { if (e.button === 0) { rng = { a: tx(e), b: tx(e) }; e.preventDefault(); } };
+        cv.ondblclick = () => { view = null; drawAll(); };
+        cv.addEventListener('wheel', e => {
+          e.preventDefault();
+          const at = tx(e), k = e.deltaY < 0 ? 0.7 : 1 / 0.7, lo = at - (at - tMin) * k, hi = at + (tMax - at) * k;
+          setView(lo, hi);
+        }, { passive: false });
+      }
+    }
+    $('rvSum').innerHTML = summary(D).map(([k, v, bad]) => `<div><span>${k}</span><b class="${bad ? 'bad' : ''}">${v}</b></div>`).join('');
+    drawAll();
+  }
+  const PADL = 46, PADR = 10, PADT = 6, PADB = 20;
+  let tMin = 0, tMax = 1, view = null, rng = null;   // view: zoomed time window {lo, hi} in s; rng: range being dragged
+  function setView(lo, hi) {
+    const t = cur.t_ms, f0 = t[0] / 1000, f1 = t[t.length - 1] / 1000;
+    if (hi - lo < 0.05) { const m = (lo + hi) / 2; lo = m - 0.025; hi = m + 0.025; }
+    if (hi - lo >= f1 - f0) view = null;
+    else { if (lo < f0) { hi += f0 - lo; lo = f0; } if (hi > f1) { lo -= hi - f1; hi = f1; } view = { lo, hi }; }
+    drawAll();
+  }
+  window.addEventListener('mouseup', () => {
+    if (!rng) return;
+    const a = Math.min(rng.a, rng.b), b = Math.max(rng.a, rng.b); rng = null;
+    if (b - a > (tMax - tMin) / 100) setView(a, b); else drawAll();   // a plain click only moves the readout
+  });
+  const tAt = (px, w) => tMin + (px - PADL) / (w - PADL - PADR) * (tMax - tMin);
+  function prep(cv) {
+    const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+    cv.width = w * dpr; cv.height = h * dpr;
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    g.font = '11px Segoe UI, Tahoma, sans-serif'; return { g, w, h };
+  }
+  const nice = (lo, hi, n = 4) => { if (!(hi > lo)) { hi = lo + 1; } const sp = (hi - lo) / n, m = Math.pow(10, Math.floor(Math.log10(sp))), st = [1, 2, 2.5, 5, 10].map(k => k * m).find(k => k >= sp); return { lo: Math.floor(lo / st) * st, hi: Math.ceil(hi / st) * st, st }; };
+  // xr, yr: raw {lo, hi}; tick count follows the chart size. Time axis keeps its exact range (fit = false).
+  function axes(g, w, h, xr, yr, xf, fitX) {
+    const pw = w - PADL - PADR, ph = h - PADT - PADB;
+    const xn = nice(xr.lo, xr.hi, Math.max(8, Math.round(pw / 45))), yn = nice(yr.lo, yr.hi, Math.max(5, Math.round(ph / 34)));
+    const x0 = fitX ? xn.lo : xr.lo, x1 = fitX ? xn.hi : xr.hi;
+    const Y = v => PADT + (1 - (v - yn.lo) / (yn.hi - yn.lo)) * ph, X = v => PADL + (v - x0) / (x1 - x0) * pw;
+    const px = v => Math.round(v) + 0.5;   // crisp 1 px lines
+    g.lineWidth = 1;
+    // squared grid: light minor lines at half steps, slightly darker majors
+    for (const [st, col] of [[xn.st / 2, '#e6e9ed'], [xn.st, '#cfd5db']]) {
+      g.strokeStyle = col; g.beginPath();
+      for (let v = Math.ceil(x0 / st - 1e-9) * st; v <= x1 + 1e-9; v += st) { g.moveTo(px(X(v)), PADT); g.lineTo(px(X(v)), PADT + ph); }
+      g.stroke();
+    }
+    for (const [st, col] of [[yn.st / 2, '#e6e9ed'], [yn.st, '#cfd5db']]) {
+      g.strokeStyle = col; g.beginPath();
+      for (let v = yn.lo; v <= yn.hi + 1e-9; v += st) { g.moveTo(PADL, px(Y(v))); g.lineTo(PADL + pw, px(Y(v))); }
+      g.stroke();
+    }
+    g.strokeStyle = '#c9ced4'; g.strokeRect(px(PADL), px(PADT), Math.round(pw), Math.round(ph));
+    g.fillStyle = '#5b636d'; g.textAlign = 'right'; g.textBaseline = 'middle';
+    for (let v = yn.lo; v <= yn.hi + 1e-9; v += yn.st) g.fillText(+v.toFixed(3) + '', PADL - 4, Y(v));
+    g.textAlign = 'center'; g.textBaseline = 'top';
+    for (let v = Math.ceil(x0 / xn.st - 1e-9) * xn.st; v <= x1 + 1e-9; v += xn.st) g.fillText(xf(+v.toFixed(3)), X(v), h - PADB + 4);
+    return { X, Y };
+  }
+  function drawAll() {
+    const D = cur, t = D.t_ms.map(v => v / 1000), n = t.length;
+    const x0 = view ? view.lo : t[0], x1 = view ? view.hi : Math.max(t[n - 1], t[0] + 0.1);
+    const xr = { lo: x0, hi: x1 }; tMin = x0; tMax = x1;
+    const vis = t.map(v => v >= x0 && v <= x1);
+    $('rvZoomTxt').textContent = view ? `Yakınlaştırıldı: ${x0.toFixed(2)} – ${x1.toFixed(2)} s (${(x1 - x0).toFixed(2)} s)` :
+      'Yakınlaştırmak için grafikte sürükleyerek iki zaman arasını seç ya da tekerleği çevir. Çift tık tamamını gösterir. ⤢ grafiği büyütür.';
+    $('rvZoomAll').style.display = view ? '' : 'none';
+    const hi = hoverT == null ? -1 : t.reduce((b, v, i) => Math.abs(v - hoverT) < Math.abs(t[b] - hoverT) ? i : b, 0);
+    if (hi >= 0) $('rvRead').textContent = `t = ${t[hi].toFixed(2)} s · ${ST[D.state[hi]] || D.state[hi]} · ${D.rpm[hi]} rpm · duty ${(D.duty_permille[hi] / 10).toFixed(1)} % · ${(D.current_ma[hi] / 1000).toFixed(2)} A · ${D.vbus_mv[hi] ? (D.vbus_mv[hi] / 1000).toFixed(2) + ' V' : '—'}`;
+    else $('rvRead').textContent = 'Grafiğin üstünde gezinince o anın değerleri burada görünür. Dikey çizgiler durum değişimleri.';
+    for (const c of CH) {
+      const { g, w, h } = prep($('c_' + c.id));
+      if (c.xy) {
+        const p = c.xy(D), idx = D.state.map((s, i) => s === 4 && vis[i] ? i : -1).filter(i => i >= 0);
+        const xs = idx.map(i => p.x[i]), ys = idx.map(i => p.y[i]);
+        $('h_' + c.id).innerHTML = c.title;
+        if (!xs.length) { g.fillStyle = '#5b636d'; g.fillText('Çalışma anı yok', w / 2 - 40, h / 2); continue; }
+        const A = axes(g, w, h, { lo: Math.min(...xs, 0), hi: Math.max(...xs) }, { lo: Math.min(...ys, 0), hi: Math.max(...ys) }, v => v + '', true);
+        // a line through the samples in time order; lifts the pen where RUN was interrupted
+        g.strokeStyle = p.c; g.lineWidth = 1.3; g.globalAlpha = .8; g.beginPath();
+        idx.forEach((k, i) => i && k === idx[i - 1] + 1 ? g.lineTo(A.X(xs[i]), A.Y(ys[i])) : g.moveTo(A.X(xs[i]), A.Y(ys[i])));
+        g.stroke();
+        g.globalAlpha = 1; g.fillStyle = '#5b636d'; g.textAlign = 'right'; g.fillText(p.xl, w - PADR, h - PADB - 12);
+        continue;
+      }
+      const ser = c.s(D).filter(Boolean);
+      $('h_' + c.id).innerHTML = c.title + ser.map(s => ` <i style="color:${s[1]}">${s[0]}</i>`).join('');
+      const all = ser.flatMap(s => s[2].filter((v, i) => vis[i] && isFinite(v)));
+      if (!all.length) all.push(0);
+      const A = axes(g, w, h, xr, (() => { const lo = Math.min(...all), hi = Math.max(...all), pad = c.z ? 0.5 : view ? (hi - lo) * 0.08 + 1e-3 : 0;   // zoomed: fit the visible values
+        return { lo: c.z || view ? lo - pad : Math.min(0, lo), hi: Math.max(hi + pad, (c.z || view ? lo : 0) + 0.001) }; })(), v => v + ' s');
+      g.save(); g.beginPath(); g.rect(PADL, PADT, w - PADL - PADR, h - PADT - PADB); g.clip();
+      if (rng) { g.fillStyle = 'rgba(29,95,167,.14)'; g.fillRect(A.X(Math.min(rng.a, rng.b)), PADT, Math.abs(A.X(rng.b) - A.X(rng.a)), h - PADT - PADB); }
+      g.strokeStyle = '#c3c9d0'; g.setLineDash([3, 3]);
+      for (let i = 1; i < n; i++) if (D.state[i] !== D.state[i - 1]) { g.beginPath(); g.moveTo(A.X(t[i]), PADT); g.lineTo(A.X(t[i]), h - PADB); g.stroke(); }
+      g.setLineDash([]);
+      if (D.fault.some(f => f)) { const i = D.fault.findIndex(f => f); g.strokeStyle = C.red; g.lineWidth = 2; g.beginPath(); g.moveTo(A.X(t[i]), PADT); g.lineTo(A.X(t[i]), h - PADB); g.stroke(); }
+      for (const [, col, v] of ser) {
+        g.strokeStyle = col; g.lineWidth = 1.6; g.beginPath(); let pen = false;
+        v.forEach((y, i) => { if (!isFinite(y)) { pen = false; return; } pen ? g.lineTo(A.X(t[i]), A.Y(y)) : g.moveTo(A.X(t[i]), A.Y(y)); pen = true; });
+        g.stroke();
+      }
+      if (hi >= 0) {
+        g.strokeStyle = '#1f2328'; g.lineWidth = 1; g.beginPath(); g.moveTo(A.X(t[hi]), PADT); g.lineTo(A.X(t[hi]), h - PADB); g.stroke();
+        for (const [, col, v] of ser) if (isFinite(v[hi])) { g.fillStyle = col; g.beginPath(); g.arc(A.X(t[hi]), A.Y(v[hi]), 3, 0, 7); g.fill(); }
+      }
+      g.restore();
+    }
+  }
+  window.addEventListener('resize', () => { if (cur && $('runsView').style.display === 'block') drawAll(); });
+  if (window.RV_EMBED) { show(true); load(RV_EMBED.name, RV_EMBED.csv, null); }   // saved report file: just this run
+})();
+</script>
